@@ -1,103 +1,103 @@
 
-import React, { useState, useCallback, useEffect } from 'react';
-import { generateEmoji } from './services/geminiService';
-import { TextInputSection } from './components/TextInputSection';
-import { ImageInputSection } from './components/ImageInputSection';
-import { EmojiDisplay } from './components/EmojiDisplay';
-import { LoadingSpinner } from './components/LoadingSpinner';
+import React, { useState, useEffect } from 'react';
+import { Sidebar } from './components/Sidebar';
+import { TopBar } from './components/TopBar';
+import { Dashboard } from './pages/Dashboard';
+import { HistoryView } from './pages/HistoryView';
+import { FavoritesView } from './pages/FavoritesView';
+import { SettingsView } from './pages/SettingsView';
+import { CloudArrowUpIcon } from './components/Icons';
 import { ErrorMessage } from './components/ErrorMessage';
-import { DeveloperGuide } from './components/DeveloperGuide';
-import { HistoryDrawer } from './components/HistoryDrawer';
-import { SparklesIcon, PhotoIcon, PencilSquareIcon, CloudArrowUpIcon, CodeBracketIcon, ClockIcon } from './components/Icons';
 
-type ActiveMode = 'text' | 'image';
+export type View = 'dashboard' | 'history' | 'favorites' | 'settings';
+
 export type HistoryItem = {
+  id: string;
   prompt: string;
   emojiUrl: string;
+  style: string;
 };
 
 const App: React.FC = () => {
-  const [activeMode, setActiveMode] = useState<ActiveMode>('text');
-  const [textPrompt, setTextPrompt] = useState<string>('');
-  const [imageBasedPrompt, setImageBasedPrompt] = useState<string>('');
-  const [uploadedImagePreview, setUploadedImagePreview] = useState<string | null>(null);
-  
-  const [generatedEmojiUrl, setGeneratedEmojiUrl] = useState<string | null>(null);
-  const [lastUsedPrompt, setLastUsedPrompt] = useState<string>('');
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
-  const [apiKeyMissing, setApiKeyMissing] = useState<boolean>(false);
-  
-  const [showDevGuide, setShowDevGuide] = useState<boolean>(false);
-  const [showHistory, setShowHistory] = useState<boolean>(false);
+  const [view, setView] = useState<View>('dashboard');
   const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [favorites, setFavorites] = useState<HistoryItem[]>([]);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const storedTheme = typeof window !== 'undefined' ? localStorage.getItem('theme') : null;
+    if (storedTheme) {
+      return storedTheme as 'light' | 'dark';
+    }
+    if (typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      return 'dark';
+    }
+    return 'light';
+  });
+  const [apiKeyMissing, setApiKeyMissing] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
 
+  // Effect for theme management
+  useEffect(() => {
+    const root = window.document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    localStorage.setItem('theme', theme);
+  }, [theme]);
+
+  // Effect for loading data and checking API Key
   useEffect(() => {
     if (!process.env.API_KEY) {
       setApiKeyMissing(true);
       setError("Gemini API Key is not configured. Please set the API_KEY environment variable for this application to work.");
     }
-    // Load history from localStorage on initial render
     try {
       const storedHistory = localStorage.getItem('emojiHistory');
       if (storedHistory) {
         setHistory(JSON.parse(storedHistory));
       }
-    } catch (error) {
-      console.error("Failed to load history from localStorage", error);
-      // Corrupted data, clear it
+      const storedFavorites = localStorage.getItem('emojiFavorites');
+      if (storedFavorites) {
+        setFavorites(JSON.parse(storedFavorites));
+      }
+    } catch (e) {
+      console.error("Failed to load or parse data from localStorage", e);
       localStorage.removeItem('emojiHistory');
+      localStorage.removeItem('emojiFavorites');
     }
   }, []);
 
-  const handleGenerateEmoji = useCallback(async () => {
-    if (apiKeyMissing) return;
+  const handleAddHistory = (item: HistoryItem) => {
+    setHistory(prevHistory => {
+      const filteredHistory = prevHistory.filter(h => h.id !== item.id);
+      const updatedHistory = [item, ...filteredHistory].slice(0, 50); // Store up to 50
+      try {
+        localStorage.setItem('emojiHistory', JSON.stringify(updatedHistory));
+      } catch (e) {
+        console.error("Failed to save history to localStorage", e);
+      }
+      return updatedHistory;
+    });
+  };
 
-    const currentPrompt = activeMode === 'text' ? textPrompt : imageBasedPrompt;
-    if (!currentPrompt.trim()) {
-      setError('Please enter a prompt to generate an emoji.');
-      return;
-    }
-
-    setIsLoading(true);
-    setError(null);
-    setGeneratedEmojiUrl(null);
-
-    try {
-      const base64Image = await generateEmoji(currentPrompt);
-      const newEmojiUrl = `data:image/png;base64,${base64Image}`;
-      setGeneratedEmojiUrl(newEmojiUrl);
-      setLastUsedPrompt(currentPrompt);
-
-      // Add to history
-      const newHistoryItem: HistoryItem = { prompt: currentPrompt, emojiUrl: newEmojiUrl };
-      setHistory(prevHistory => {
-        // Avoid adding duplicates
-        const filteredHistory = prevHistory.filter(item => item.prompt !== newHistoryItem.prompt);
-        const updatedHistory = [newHistoryItem, ...filteredHistory].slice(0, 10); // Keep last 10
-        try {
-          localStorage.setItem('emojiHistory', JSON.stringify(updatedHistory));
-        } catch (error) {
-          console.error("Failed to save history to localStorage", error);
-        }
-        return updatedHistory;
-      });
-
-    } catch (err) {
-      console.error('Error generating emoji:', err);
-      const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred.';
-      setError(`Failed to generate emoji: ${errorMessage}. Check console for details.`);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [activeMode, textPrompt, imageBasedPrompt, apiKeyMissing]);
-
-  const handleSelectHistoryItem = (item: HistoryItem) => {
-    setGeneratedEmojiUrl(item.emojiUrl);
-    setLastUsedPrompt(item.prompt);
-    setError(null);
-    setIsLoading(false);
-    setShowHistory(false);
+  const handleToggleFavorite = (item: HistoryItem) => {
+    setFavorites(prevFavorites => {
+      const isFavorited = prevFavorites.some(fav => fav.id === item.id);
+      let updatedFavorites;
+      if (isFavorited) {
+        updatedFavorites = prevFavorites.filter(fav => fav.id !== item.id);
+      } else {
+        const itemWithoutFavStatus = { ...item };
+        updatedFavorites = [itemWithoutFavStatus, ...prevFavorites.filter(fav => fav.id !== item.id)];
+      }
+      try {
+        localStorage.setItem('emojiFavorites', JSON.stringify(updatedFavorites));
+      } catch (e) {
+        console.error("Failed to save favorites to localStorage", e);
+      }
+      return updatedFavorites;
+    });
   };
 
   const handleClearHistory = () => {
@@ -105,120 +105,60 @@ const App: React.FC = () => {
       setHistory([]);
       try {
         localStorage.removeItem('emojiHistory');
-      } catch (error) {
-        console.error("Failed to clear history from localStorage", error);
+      } catch (e) {
+        console.error("Failed to clear history from localStorage", e);
       }
-      setShowHistory(false);
+    }
+  };
+  
+  const handleClearFavorites = () => {
+    if (window.confirm("Are you sure you want to clear all your favorites? This cannot be undone.")) {
+      setFavorites([]);
+      try {
+        localStorage.removeItem('emojiFavorites');
+      } catch (e) {
+        console.error("Failed to clear favorites from localStorage", e);
+      }
     }
   };
 
-  const ModeButton: React.FC<{ mode: ActiveMode; label: string; icon: React.ReactNode }> = ({ mode, label, icon }) => (
-    <button
-      onClick={() => setActiveMode(mode)}
-      className={`flex-1 sm:flex-none flex items-center justify-center space-x-2 px-4 py-3 rounded-lg transition-all duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 focus-visible:ring-opacity-75
-        ${activeMode === mode ? 'bg-teal-600 text-white shadow-lg' : 'bg-slate-700 hover:bg-slate-600 text-slate-300 hover:text-white'}`}
-      aria-pressed={activeMode === mode}
-    >
-      {icon}
-      <span className="font-medium">{label}</span>
-    </button>
-  );
-
-  const toggleDevGuide = () => setShowDevGuide(prev => !prev);
-  const toggleHistory = () => setShowHistory(prev => !prev);
-  
   if (apiKeyMissing && error) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-slate-900">
-        <div className="bg-slate-800 p-8 rounded-lg shadow-2xl max-w-md w-full text-center">
+      <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-slate-50 dark:bg-[#0B0F19]">
+        <div className="bg-white dark:bg-slate-800 p-8 rounded-lg shadow-2xl max-w-md w-full text-center">
             <CloudArrowUpIcon className="w-16 h-16 text-red-500 mx-auto mb-4" />
-            <h1 className="text-2xl font-bold text-red-400 mb-2">Configuration Error</h1>
+            <h1 className="text-2xl font-bold text-red-600 dark:text-red-400 mb-2">Configuration Error</h1>
             <ErrorMessage message={error} />
-            <p className="text-sm text-slate-400 mt-4">Please ensure the <code>API_KEY</code> environment variable is correctly set up for this application to function.</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-4">Please ensure the <code>API_KEY</code> environment variable is correctly set up for this application to function.</p>
         </div>
       </div>
     );
   }
 
+  const renderView = () => {
+    switch (view) {
+      case 'dashboard':
+        return <Dashboard history={history} favorites={favorites} onEmojiGenerated={handleAddHistory} onToggleFavorite={handleToggleFavorite} />;
+      case 'history':
+        return <HistoryView history={history} favorites={favorites} onClear={handleClearHistory} onToggleFavorite={handleToggleFavorite} />;
+      case 'favorites':
+        return <FavoritesView favorites={favorites} onToggleFavorite={handleToggleFavorite} />;
+      case 'settings':
+        return <SettingsView theme={theme} setTheme={setTheme} onClearHistory={handleClearHistory} onClearFavorites={handleClearFavorites} />;
+      default:
+        return <Dashboard history={history} favorites={favorites} onEmojiGenerated={handleAddHistory} onToggleFavorite={handleToggleFavorite} />;
+    }
+  };
+
   return (
-    <div className="min-h-screen flex flex-col items-center p-4 sm:p-6 md:p-8 bg-gradient-to-br from-slate-900 to-slate-800">
-      <header className="w-full max-w-3xl mb-8 text-center">
-        <div className="inline-flex items-center space-x-3 bg-clip-text text-transparent bg-gradient-to-r from-teal-400 via-cyan-400 to-sky-400 p-2">
-          <SparklesIcon className="w-10 h-10 sm:w-12 sm:h-12 text-teal-400" />
-          <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold">
-            AI Emoji Creator
-          </h1>
-        </div>
-        <p className="mt-3 text-slate-400 text-sm sm:text-base max-w-xl mx-auto">
-          Craft unique, high-resolution emojis with transparent backgrounds using the power of AI. Describe your vision or get inspired by an image!
-        </p>
-      </header>
-
-      <main className="w-full max-w-3xl bg-slate-800 shadow-2xl rounded-xl p-6 sm:p-8">
-        <div className="mb-6 sm:mb-8 flex flex-col sm:flex-row space-y-3 sm:space-y-0 sm:space-x-3">
-          <ModeButton mode="text" label="From Text" icon={<PencilSquareIcon className="w-5 h-5" />} />
-          <ModeButton mode="image" label="From Image Idea" icon={<PhotoIcon className="w-5 h-5" />} />
-        </div>
-
-        {activeMode === 'text' ? (
-          <TextInputSection
-            prompt={textPrompt}
-            setPrompt={setTextPrompt}
-            onSubmit={handleGenerateEmoji}
-            isLoading={isLoading}
-          />
-        ) : (
-          <ImageInputSection
-            prompt={imageBasedPrompt}
-            setPrompt={setImageBasedPrompt}
-            imagePreview={uploadedImagePreview}
-            setImagePreview={setUploadedImagePreview}
-            onSubmit={handleGenerateEmoji}
-            isLoading={isLoading}
-          />
-        )}
-
-        {isLoading && <LoadingSpinner />}
-        {error && !isLoading && <ErrorMessage message={error} />}
-        
-        {generatedEmojiUrl && !isLoading && !error && (
-          <EmojiDisplay emojiUrl={generatedEmojiUrl} promptUsed={lastUsedPrompt} />
-        )}
-      </main>
-
-      <footer className="mt-12 text-center text-slate-500 text-xs w-full max-w-3xl px-4">
-        <p>&copy; {new Date().getFullYear()} AI Emoji Creator. Powered by Gemini.</p>
-        <div className="mt-3 flex justify-center items-center space-x-6">
-          <button
-            onClick={toggleHistory}
-            className="inline-flex items-center space-x-2 text-slate-400 hover:text-teal-400 transition-colors text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded"
-            aria-haspopup="dialog"
-            aria-expanded={showHistory}
-            aria-controls="history-drawer"
-          >
-            <ClockIcon className="w-5 h-5" />
-            <span>History</span>
-          </button>
-          <button
-            onClick={toggleDevGuide}
-            className="inline-flex items-center space-x-2 text-slate-400 hover:text-teal-400 transition-colors text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded"
-            aria-haspopup="dialog"
-            aria-expanded={showDevGuide}
-            aria-controls="developer-guide-modal"
-          >
-            <CodeBracketIcon className="w-5 h-5" />
-            <span>For Developers</span>
-          </button>
-        </div>
-      </footer>
-      <HistoryDrawer 
-        isOpen={showHistory}
-        onClose={toggleHistory}
-        history={history}
-        onSelect={handleSelectHistoryItem}
-        onClear={handleClearHistory}
-      />
-      {showDevGuide && <DeveloperGuide onClose={toggleDevGuide} />}
+    <div className="h-screen flex overflow-hidden">
+      <Sidebar activeView={view} setView={setView} />
+      <div className="flex-1 flex flex-col min-w-0">
+        <TopBar />
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+          {renderView()}
+        </main>
+      </div>
     </div>
   );
 };
