@@ -1,0 +1,5 @@
+{
+  "name": "AI Emoji Creator",
+  "description": "An AI-powered application to generate custom emoji-style images from text prompts or based on uploaded image descriptions. Outputs high-resolution PNGs with transparent backgrounds.",
+  "requestFramePermissions": []
+}
